@@ -217,10 +217,6 @@ Configuration settings for the microservice should be managed using `appsettings
                 "DataLength": 300
               },
               {
-                "ColumnName": "bearer",
-                "DataType": "varchar"
-              },
-              {
                 "ColumnName": "host",
                 "DataType": "varchar"
               },
@@ -337,13 +333,6 @@ Configuration settings for the microservice should be managed using `appsettings
         "writeMethod": "Raw"
       }
     },
-    "bearer": {
-      "Name": "SinglePropertyColumnWriter",
-      "Args": {
-        "propertyName": "bearer",
-        "writeMethod": "Raw"
-      }
-    },
     "endpointname": {
       "Name": "SinglePropertyColumnWriter",
       "Args": {
@@ -359,13 +348,13 @@ Configuration settings for the microservice should be managed using `appsettings
       }
     }
   },
-  // Para loguear los bodies response y request
-  "SaveLogBodies": "true",
+  // Para loguear los bodies response y request (solo para diagnostico; los campos sensibles se enmascaran)
+  "SaveLogBodies": "false",
   "AllowedHosts": "*",
   "ConnectionStrings": {
     "Default": "Server=(local);Initial Catalog=XXXX;Persist Security Info=False;User ID=XXXX;Password=XXXX;MultipleActiveResultSets=True;Connection Timeout=30;TrustServerCertificate=True;"
-    // "Default": "User ID=xxxx;Password=xxxx;Server=db-postgresql-nyc1-18806-do-user-8001290-0.d.db.ondigitalocean.com;Port=25061;Database=xxxx-pool",
-    // "Default": "Server=tcp:sql-docean.grape.com.ar,14330;Initial Catalog=XXXX;Persist Security Info=False;User ID=XXXX;Password=XXXXX;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=True;Connection Timeout=30;"
+    // "Default": "User ID=xxxx;Password=xxxx;Server={DB_HOST};Port={DB_PORT};Database=xxxx",
+    // "Default": "Server=tcp:{DB_HOST},{DB_PORT};Initial Catalog=XXXX;Persist Security Info=False;User ID=XXXX;Password=XXXXX;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=True;Connection Timeout=30;"
   }
 }
 ```
@@ -706,12 +695,11 @@ To implement custom logging for API requests and responses, create a folder Cust
 ```csharp
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Primitives;
 using Serilog;
 using System;
 using System.IO;
-using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 internal class ApiLogMiddleware
@@ -723,17 +711,16 @@ internal class ApiLogMiddleware
     }
     public async Task Invoke(HttpContext httpContext, IDiagnosticContext diagnosticContext, IConfiguration config)
     {
-        // Read and log request body data
+        // Bodies are only logged when explicitly enabled. Even then, credentials, tokens and payment data are masked.
         bool saveBodies = config.GetValue<bool>("SaveLogBodies", false);
         if (saveBodies)
         {
             var bodyText = await ReadRequestBody(httpContext.Request) ?? "";
-            diagnosticContext.Set("requestbody", bodyText);
+            diagnosticContext.Set("requestbody", LogMasking.Apply(bodyText));
         }
         diagnosticContext.Set("requestpath", httpContext.Request.Path);
-        diagnosticContext.Set("querystring", httpContext.Request.QueryString.Value ?? "");
-        if (httpContext.Request.Headers.TryGetValue("bearer", out StringValues values))
-            diagnosticContext.Set("bearer", values.First() ?? "");
+        diagnosticContext.Set("querystring", LogMasking.Apply(httpContext.Request.QueryString.Value ?? ""));
+        // Never log the Authorization header or any token: logs are not a secure store.
         diagnosticContext.Set("host", httpContext.Request.Host);
         diagnosticContext.Set("protocol", httpContext.Request.Protocol);
         diagnosticContext.Set("scheme", httpContext.Request.Scheme);
@@ -760,11 +747,10 @@ internal class ApiLogMiddleware
         if (newResponseBody.CanSeek)
             newResponseBody.Seek(0, SeekOrigin.Begin);
         var responseBodyText = await new StreamReader(httpContext.Response.Body).ReadToEndAsync();
-        // if (!httpContext.Request.Path.ToString().EndsWith("swagger.json") && !httpContext.Request.Path.ToString().EndsWith("index.html"))
         diagnosticContext.Set("contenttype", httpContext.Response.ContentType ?? "");
         diagnosticContext.Set("statuscode", httpContext.Response.StatusCode.ToString());
         if (saveBodies)
-            diagnosticContext.Set("responsebody", responseBodyText);
+            diagnosticContext.Set("responsebody", LogMasking.Apply(responseBodyText));
 
         if (newResponseBody.CanSeek)
             newResponseBody.Seek(0, SeekOrigin.Begin);
@@ -788,17 +774,33 @@ internal class ApiLogMiddleware
             body.Seek(0, SeekOrigin.Begin);
         request.Body = body;
 
-        // ofuscate password information
-        if (requestBody.Contains("password"))
-        {
-            var startPassValue = requestBody.IndexOf("password") + 11;
-            var endPassValue = requestBody.IndexOf("\"", startPassValue);
-            var b1 = requestBody.Substring(0, startPassValue);
-            var b2 = requestBody.Substring(endPassValue);
-            requestBody = b1 + "******" + b2;
-        }
+        return requestBody;
+    }
+}
 
-        return $"{requestBody}";
+/// <summary>
+/// Masks the values of credential, token and payment fields before they are written to logs.
+/// Covers JSON bodies ("password": "x", "jwtToken": "x", ...) and query strings / form bodies (password=x&amp;token=y).
+/// Matching is case-insensitive and replaces every occurrence.
+/// </summary>
+public static class LogMasking
+{
+    private const string Sensitive = "password|passwd|pwd|secret|token|authorization|apikey|api-key|api_key|cvv|card";
+
+    private static readonly Regex SensitiveJson = new(
+        @"(""[^""]*(?:" + Sensitive + @")[^""]*""\s*:\s*)(""(?:[^""\\]|\\.)*""|-?[0-9][0-9.]*)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex SensitiveForm = new(
+        @"((?:^|[?&])[^=&?]*(?:" + Sensitive + @")[^=&]*=)[^&]*",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static string Apply(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return text ?? "";
+        var masked = SensitiveJson.Replace(text, "$1\"***\"");
+        return SensitiveForm.Replace(masked, "$1***");
     }
 }
 ```
@@ -823,8 +825,8 @@ public class ServiceHandler : DelegatingHandler
     {
     }
     /// <summary>
-    /// It's Allows to add general params to http calls, Log All Calls with details events and more
-    /// Is executing each time a request, GET, POST, PUT is made.
+    /// Logs every outgoing call (method, URL, status, elapsed). Request and response bodies are logged
+    /// only when the call fails, with credentials, tokens and payment fields masked (see LogMasking in ApiLogMiddleware.cs).
     /// </summary>
     /// <param name="request"></param>
     /// <param name="cancellationToken"></param>
@@ -834,30 +836,21 @@ public class ServiceHandler : DelegatingHandler
         var sw = Stopwatch.StartNew();
         HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
         sw.Stop();
-
-        var requestBody = "";
-        var responseBody = "";
-        if (_logger.IsEnabled(LogEventLevel.Warning))
-        {
-            if (request.Content != null)
-                requestBody = await request.Content.ReadAsStringAsync() ?? "";
-            if (response.Content != null)
-                responseBody = await response.Content.ReadAsStringAsync() ?? "";
-        }
-        // if password is passed in url it's removed for security reasons
-        string uri = request.RequestUri?.AbsoluteUri ?? "";
-        if (uri.ToLower().Contains("password"))
-            uri = uri.Substring(0, uri.ToLower().IndexOf("password"));
-
-        _logger.ForContext(new PropertyBagEnricher()
+        // credentials or tokens passed in the url are masked
+        string uri = LogMasking.Apply(request.RequestUri?.AbsoluteUri);
+        var enricher = new PropertyBagEnricher()
                 .Add("elapsed", sw.ElapsedMilliseconds.ToString())
                 .Add("StatusCode", ((int)response.StatusCode).ToString())
                 .Add("RequestMethod", request.Method.ToString())
-                .Add("RequestPath", uri)
-                .Add("RequestBody", requestBody)
-                .Add("ResponseBody", responseBody)
-        ).Error("ERROR API");
-
+                .Add("RequestPath", uri);
+        if (response.IsSuccessStatusCode)
+        {
+            _logger.ForContext(enricher).Information("API call");
+            return response;
+        }
+        var requestBody = request.Content != null ? await request.Content.ReadAsStringAsync(cancellationToken) : "";
+        var responseBody = response.Content != null ? await response.Content.ReadAsStringAsync(cancellationToken) : "";
+        _logger.ForContext(enricher.Add("RequestBody", LogMasking.Apply(requestBody)).Add("ResponseBody", LogMasking.Apply(responseBody))).Error("ERROR API");
         return response;
     }
 }
@@ -958,7 +951,11 @@ ENTRYPOINT ["dotnet", "services.dll"]
 
 ## ApiKey Management
 
-Implement services/ApiKey folder with ApiKeyAuthenticationHandler.cs to manage ApiKey authentication for specific endpoints. The content of the file should be:
+Implement services/ApiKey folder with ApiKeyAuthenticationHandler.cs to manage ApiKey authentication for specific endpoints.
+
+> ⚠️ **Security:** the default `ApiKeyService` accepts any existing `TenantId` as API key, and the Angular front-end sends the tenantId (public, read from `web-init.json`) in the `x-api-key` header. That means the API key is **not a secret**: it only identifies the tenant. Never protect sensitive or administrative endpoints with the ApiKey scheme alone; use JWT (`[Authorize]`) for them, or validate against real secret keys stored hashed in the database / environment variables for server-to-server calls.
+
+The content of the file should be:
 
 ```csharp
 using System.Security.Claims;
@@ -1029,8 +1026,11 @@ public class ApiKeyService : IApiKeyService
 
     public async Task<bool> ValidateApiKey(string apiKey)
     {
-        //TODO: In some implementations with no tenant configuration, consider to add a validation from a configuration file or environment variable
-        var apiKeyGuid = Guid.Parse(apiKey);
+        // SECURITY: the TenantId is public (the front-end sends it in x-api-key), so this only identifies the tenant,
+        // it does NOT authenticate the caller. Do not protect sensitive endpoints with this scheme alone: use JWT ([Authorize]).
+        // For server-to-server calls validate against real secret keys (stored hashed in DB or in environment variables).
+        if (!Guid.TryParse(apiKey, out var apiKeyGuid))
+            return false;
         return await db.Tenants.AnyAsync(t => t.TenantId == apiKeyGuid);
     }
 }
@@ -1220,15 +1220,15 @@ Is necessary to have a sample in this folder for each controller implemented in 
 
 ```
 @host=https://localhost:{PORT IN launchSettings.json}
-@hostLogin=https://bremen.sandbox.ar/api/core
+@hostLogin=https://{CORE_HOST}/api/core
 # @name login
 POST {{hostLogin}}/auth/login
 Content-Type: application/json
 x-api-key: {first UUID get by GET {{hostLogin}}/tenants API}
 
 {
-    "identifier":"admin",
-    "password":"admin",
+    "identifier":"{USER}",
+    "password":"{PASSWORD}",
     "tenantId":"{first UUID get by GET {{hostLogin}}/tenants API}",
 }
 ###
@@ -1273,6 +1273,7 @@ Run the following commands using the GitHub CLI (`gh`) from the root of the new 
 > ⚠️ **Important:** The values below are mock placeholders. After running these commands, go to the repository settings on GitHub (`Settings > Secrets and variables > Actions`) and replace each secret with the real value provided by the Grape Software ops team.
 
 ```bash
+gh secret set REGISTRY --body "REPLACE_WITH_REAL_VALUE"
 gh secret set REGISTRY_USERNAME --body "REPLACE_WITH_REAL_VALUE"
 gh secret set REGISTRY_PASSWORD --body "REPLACE_WITH_REAL_VALUE"
 gh secret set TELEGRAM_BOT_TOKEN --body "REPLACE_WITH_REAL_VALUE"
@@ -1282,7 +1283,8 @@ gh secret set TELEGRAM_CHAT_ID_DEV --body "REPLACE_WITH_REAL_VALUE"
 
 | Secret | Description |
 |--------|-------------|
-| `REGISTRY_USERNAME` | Username to authenticate against the Azure Container Registry (`acrprodneox.azurecr.io`) |
+| `REGISTRY` | Container registry host (e.g. `myregistry.azurecr.io`) |
+| `REGISTRY_USERNAME` | Username to authenticate against the container registry |
 | `REGISTRY_PASSWORD` | Password for the container registry |
 | `TELEGRAM_BOT_TOKEN` | Token of the Telegram bot used to send deployment notifications |
 | `TELEGRAM_CHAT_ID_PROD` | Telegram chat ID for production deployment notifications |

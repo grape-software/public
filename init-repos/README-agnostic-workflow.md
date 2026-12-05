@@ -31,14 +31,14 @@ Puedes integrar este paso en cualquier script de inicialización o pipeline de g
 00. crear secrets
 
 0. crear  un nuevo nombbre de dominio 
-    a. mi dominio.sandbox.ar en DIGITAL OCEAN
+    a. crear el subdominio del proyecto en el DNS del entorno sandbox
     b. crear una config de nginx basica
     c. solicitar certificado SSL (certbot)
 
-1. actualizar el repositorio INFRA_SANDBOX   ---->> debemos saber en qué proyectos debe agregarse  
+1. actualizar el repositorio de infraestructura del sandbox   ---->> debemos saber en qué proyectos debe agregarse  
     a. creando una config de nginx nueva
     b. creando config de docker
     c. creando .env nuevo
         I. crearle acceso a base de datos.
 
-2. restaria sumarlo al monitoreo en kuma
+2. restaria sumarlo al monitoreo

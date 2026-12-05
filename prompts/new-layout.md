@@ -184,20 +184,12 @@ archivo environment.ts:
 export const environment = {
   production: false,
   useBrowserUrl: false, // if set to true origin is replace by browser url
-  coreUrl: 'https://supermuni.sandbox.ar/api/core',
-  // clubesUrl: 'https://www.mapadeclubes.ar/api/clubes',
+  coreUrl: 'https://{API_HOST}/api/core',
   // coreUrl: 'https://localhost:5001',
   clubesUrl: 'https://localhost:7048',
   // URL base del servicio de Assistant (SSE)
-  assistantUrl: 'https://supermuni.sandbox.ar/api/ms-grapeai',
-  // coreUrl: 'https://comunidadcmcpsi.ar/api/core',
-  // coreUrl: 'https://vm.superentrada.sandbox.ar/api/core',
-  // coreUrl: 'https://localhost:5001',
-  // coreUrl: 'https://www.mapadeclubes.ar/api/core',
-  // coreUrl: 'https://localhost:5001',
-  // clubesUrl: 'https://localhost:7048',
-  //calendlyUrl:'https://comunidadescmcpsi.sandbox.ar/api/calendly/status'
-  calendlyUrl: 'https://comunidadescmcpsi.sandbox.ar/api/calendly',
+  assistantUrl: 'https://{API_HOST}/api/ms-grapeai',
+  calendlyUrl: 'https://{API_HOST}/api/calendly',
   version: '3.0.0',
   signalNotifications: false,
 };
@@ -207,11 +199,11 @@ archivo environment.prod.ts:
 export const environment = {
   production: true,
   useBrowserUrl: true, // if set to true origin is replace by browser url
-  assistantUrl: 'https://dominio.sandbox.ar/api/ms-grapeai',
-  coreUrl: 'https://dominio.sandbox.ar/api/core',
-  clubesUrl: 'https://dominio.sandbox.ar/api/clubes',
-  signalUrl: 'https:///dominio.sandbox.ar/api/jobs',
-  calendlyUrl: 'https://comunidadescmcpsi.sandbox.ar/api/calendly',
+  assistantUrl: 'https://{API_HOST}/api/ms-grapeai',
+  coreUrl: 'https://{API_HOST}/api/core',
+  clubesUrl: 'https://{API_HOST}/api/clubes',
+  signalUrl: 'https://{API_HOST}/api/jobs',
+  calendlyUrl: 'https://{API_HOST}/api/calendly',
   version: '3.0.0',
   signalNotifications: false,
 };

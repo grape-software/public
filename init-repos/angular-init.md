@@ -296,7 +296,7 @@ export const environment = {
   useBrowserUrl: false, // if set to true origin is replace by browser url
   useRenaper: false,
   version: '1.0.0',
-  coreUrl: 'https://cmcpsi.sandbox.ar/api/core',
+  coreUrl: 'https://{API_HOST}/api/core',
 };
 ```
 
@@ -309,7 +309,7 @@ export const environment = {
   production: true,
   useBrowserUrl: false,
   version: '1.0.0',
-  coreUrl: 'https://cmcpsi.sandbox.ar/api/core',
+  coreUrl: 'https://{API_HOST}/api/core',
 };
 ```
 

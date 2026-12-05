@@ -14,3 +14,19 @@
 .idea/
 .DS_Store
 Thumbs.db
+__MACOSX/
+._*
+
+# .NET local settings / user secrets
+appsettings.Development.json
+appsettings.*.local.json
+secrets.json
+*.publishsettings
+*.pubxml.user
+
+# Keys / certificates
+*.jks
+*.keystore
+*.crt
+id_rsa*
+id_ed25519*

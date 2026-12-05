@@ -5,6 +5,10 @@ on:
     branches:
       - dev
 
+env:
+  # Nombre del proyecto Angular (carpeta generada en dist/ y carpeta destino en el servidor)
+  APP_NAME: my-app
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,6 +45,7 @@ jobs:
 #DEPLOYMENTS 
   deploy:
     needs: build
+    # Runner self-hosted: usar solo en repositorios PRIVADOS. En un repo publico cualquier PR podria ejecutar codigo en el servidor.
     runs-on: [dev]
     
     steps:
@@ -71,8 +76,8 @@ jobs:
         # fi
         
         # Preparar nuevo deployment en la carpeta NEW
-         mkdir -p /usr/share/nginx/html/frontend/colegios-new
-         cp -r /tmp/angular-build-frontend/colegios/browser/* /usr/share/nginx/html/frontend/colegios-new
+         mkdir -p /usr/share/nginx/html/frontend/${APP_NAME}-new
+         cp -r /tmp/angular-build-frontend/${APP_NAME}/browser/* /usr/share/nginx/html/frontend/${APP_NAME}-new
          #REVISAR PERMISOS
          # chown -R nginx:nginx /usr/share/nginx/html/frontend-frontend-new/
          # chmod -R 755 /usr/share/nginx/html/frontend-frontend-new/
@@ -82,15 +87,15 @@ jobs:
          
          #resguardo el viejo despliegue
            #borro la  copia anterior de backup
-         rm -rf /usr/share/nginx/html/frontend/colegios-old
-         mv /usr/share/nginx/html/frontend/colegios /usr/share/nginx/html/frontend/colegios-old
+         rm -rf /usr/share/nginx/html/frontend/${APP_NAME}-old
+         mv /usr/share/nginx/html/frontend/${APP_NAME} /usr/share/nginx/html/frontend/${APP_NAME}-old
          
-         #copio el nuevo despliegue (ademas la carpeta colegios-new deja de existir)
-         mv /usr/share/nginx/html/frontend/colegios-new /usr/share/nginx/html/frontend/colegios
+         #copio el nuevo despliegue (ademas la carpeta ${APP_NAME}-new deja de existir)
+         mv /usr/share/nginx/html/frontend/${APP_NAME}-new /usr/share/nginx/html/frontend/${APP_NAME}
         
         #copio directamente del  temporal  al destino final.
-        #cp -r /tmp/angular-build-frontend/colegios/browser/* /usr/share/nginx/html/frontend/colegios
+        #cp -r /tmp/angular-build-frontend/${APP_NAME}/browser/* /usr/share/nginx/html/frontend/${APP_NAME}
         #limpio el directorio temporal 
-        rm -rf /tmp/angular-build-frontend/colegios/browser/*
+        rm -rf /tmp/angular-build-frontend/${APP_NAME}/browser/*
         
-        echo "✅ Deployment completado en /usr/share/nginx/html/frontend/colegios"
+        echo "✅ Deployment completado en /usr/share/nginx/html/frontend/${APP_NAME}"
